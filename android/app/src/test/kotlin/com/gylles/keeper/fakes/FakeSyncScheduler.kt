@@ -7,4 +7,6 @@ class FakeSyncScheduler : SyncScheduler {
     override fun requestSync() {
         requests++
     }
+
+    override fun schedulePeriodic() = Unit
 }

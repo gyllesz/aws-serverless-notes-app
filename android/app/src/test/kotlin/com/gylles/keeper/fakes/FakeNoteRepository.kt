@@ -3,6 +3,7 @@ package com.gylles.keeper.fakes
 import com.gylles.keeper.data.Note
 import com.gylles.keeper.data.NoteRepository
 import com.gylles.keeper.data.SyncResult
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -11,7 +12,9 @@ class FakeNoteRepository : NoteRepository {
     override val notes: Flow<List<Note>> = state
 
     var syncResult = SyncResult.Success
-    var syncGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    var syncFailure: Throwable? = null
+    var syncGate: CompletableDeferred<Unit>? = null
+    var syncCalls = 0
     val added = mutableListOf<Pair<String, String>>()
     val updated = mutableListOf<Triple<Long, String, String>>()
     val deleted = mutableListOf<Long>()
@@ -29,7 +32,9 @@ class FakeNoteRepository : NoteRepository {
     }
 
     override suspend fun sync(): SyncResult {
+        syncCalls++
         syncGate?.await()
+        syncFailure?.let { throw it }
         return syncResult
     }
 }

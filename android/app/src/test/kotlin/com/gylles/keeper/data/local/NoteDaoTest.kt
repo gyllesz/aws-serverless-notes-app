@@ -7,7 +7,9 @@ import app.cash.turbine.test
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,21 +69,13 @@ class NoteDaoTest {
     }
 
     @Test
-    fun `update and deleteById change the stored row`() = runTest {
-        val id = dao.insert(note("a", 1))
-
-        dao.update(dao.getById(id)!!.copy(title = "b", syncState = SyncState.PENDING_CREATE))
-        assertEquals("b", dao.getById(id)!!.title)
-        assertEquals(listOf("b"), dao.getByState(SyncState.PENDING_CREATE).map { it.title })
-
-        dao.deleteById(id)
-        assertNull(dao.getById(id))
-    }
-
-    @Test(expected = android.database.sqlite.SQLiteConstraintException::class)
-    fun `the database refuses two rows for the same server note`() = runTest {
+    fun `the database ignores a second row for the same server note`() = runTest {
         dao.insert(note("a", 1, remote = "r1"))
-        dao.insert(note("b", 2, remote = "r1"))
+
+        val second = dao.insert(note("b", 2, remote = "r1"))
+
+        assertEquals(-1L, second)
+        assertEquals(listOf("a"), dao.getAll().map { it.title })
     }
 
     @Test
@@ -90,5 +84,44 @@ class NoteDaoTest {
         dao.insert(note("b", 2, SyncState.PENDING_CREATE))
 
         assertEquals(2, dao.getAll().size)
+    }
+
+    @Test
+    fun `updateContent flags only synced rows as edited and skips pending deletes`() = runTest {
+        val synced = dao.insert(note("s", 1, remote = "r1"))
+        val pending = dao.insert(note("p", 2, SyncState.PENDING_CREATE))
+        val gone = dao.insert(note("g", 3, SyncState.PENDING_DELETE, remote = "r2"))
+
+        assertEquals(1, dao.updateContent(synced, "s2", "c2"))
+        assertEquals(1, dao.updateContent(pending, "p2", "c2"))
+        assertEquals(0, dao.updateContent(gone, "g2", "c2"))
+
+        assertTrue(dao.getById(synced)!!.locallyEdited)
+        assertFalse(dao.getById(pending)!!.locallyEdited)
+        assertEquals("g", dao.getById(gone)!!.title)
+    }
+
+    @Test
+    fun `markSynced only touches a pending create and flags text that changed after the push`() = runTest {
+        val id = dao.insert(note("a", 1, SyncState.PENDING_CREATE))
+        dao.updateContent(id, "a-edited", "c")
+
+        assertEquals(1, dao.markSynced(id, "r1", sentTitle = "a", sentContent = "c"))
+        assertTrue(dao.getById(id)!!.locallyEdited)
+        assertEquals(0, dao.markSynced(id, "r2", sentTitle = "a-edited", sentContent = "c"))
+        assertEquals("r1", dao.getById(id)!!.remoteId)
+    }
+
+    @Test
+    fun `markPendingDelete and deleteLocalOnly each act only on the rows they are meant for`() = runTest {
+        val synced = dao.insert(note("s", 1, remote = "r1"))
+        val pending = dao.insert(note("p", 2, SyncState.PENDING_CREATE))
+
+        assertEquals(0, dao.markPendingDelete(pending))
+        assertEquals(1, dao.markPendingDelete(synced))
+        assertEquals(0, dao.deleteLocalOnly(synced))
+        assertEquals(1, dao.deleteLocalOnly(pending))
+        assertNull(dao.getById(pending))
+        assertEquals(SyncState.PENDING_DELETE, dao.getById(synced)!!.syncState)
     }
 }

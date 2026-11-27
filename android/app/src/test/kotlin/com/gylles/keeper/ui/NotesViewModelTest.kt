@@ -2,6 +2,7 @@ package com.gylles.keeper.ui
 
 import app.cash.turbine.test
 import com.gylles.keeper.data.Note
+import com.gylles.keeper.data.NoteStatus
 import com.gylles.keeper.data.SyncResult
 import com.gylles.keeper.fakes.FakeNoteRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -15,7 +16,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -32,6 +33,7 @@ class NotesViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun viewModel() = NotesViewModel(repo)
+    private fun note(id: Long, title: String = "T") = Note(id, title, "C", NoteStatus.Synced)
 
     @Test
     fun `state starts loading then shows the repository notes`() = runTest(dispatcher) {
@@ -39,7 +41,7 @@ class NotesViewModelTest {
 
         vm.uiState.test {
             assertTrue(awaitItem().isLoading)
-            repo.state.value = listOf(Note(1, "T", "C", isSynced = true))
+            repo.state.value = listOf(note(1))
             advanceUntilIdle()
             val loaded = expectMostRecentItem()
             assertFalse(loaded.isLoading)
@@ -63,10 +65,10 @@ class NotesViewModelTest {
     }
 
     @Test
-    fun `addNote forwards to the repository`() = runTest(dispatcher) {
+    fun `addNote trims and forwards to the repository`() = runTest(dispatcher) {
         val vm = viewModel()
 
-        vm.addNote("T", "C")
+        vm.addNote("  T ", " C\n")
         advanceUntilIdle()
 
         assertEquals(listOf("T" to "C"), repo.added)
@@ -83,15 +85,14 @@ class NotesViewModelTest {
     }
 
     @Test
-    fun `updateNote and deleteNote forward to the repository`() = runTest(dispatcher) {
+    fun `updateNote trims and forwards, and ignores a blanked note`() = runTest(dispatcher) {
         val vm = viewModel()
 
-        vm.updateNote(4, "T2", "C2")
-        vm.deleteNote(4)
+        vm.updateNote(4, " T2 ", " C2 ")
+        vm.updateNote(5, " ", "")
         advanceUntilIdle()
 
         assertEquals(listOf(Triple(4L, "T2", "C2")), repo.updated)
-        assertEquals(listOf(4L), repo.deleted)
     }
 
     @Test
@@ -110,13 +111,25 @@ class NotesViewModelTest {
             advanceUntilIdle()
             val done = expectMostRecentItem()
             assertFalse(done.isRefreshing)
-            assertNull(done.message)
+            assertTrue(done.messages.isEmpty())
             cancelAndIgnoreRemainingEvents()
         }
     }
 
     @Test
-    fun `failed refresh reports an offline message that can be dismissed`() = runTest(dispatcher) {
+    fun `a second refresh while one is running does not start another sync`() = runTest(dispatcher) {
+        repo.syncGate = CompletableDeferred()
+        val vm = viewModel()
+
+        vm.refresh()
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(1, repo.syncCalls)
+    }
+
+    @Test
+    fun `an offline refresh queues a message that can be dismissed`() = runTest(dispatcher) {
         repo.syncResult = SyncResult.Retry
         val vm = viewModel()
 
@@ -124,11 +137,105 @@ class NotesViewModelTest {
             awaitItem()
             vm.refresh()
             advanceUntilIdle()
-            assertEquals("Can't reach the server. Changes will sync later.", expectMostRecentItem().message)
+            val message = expectMostRecentItem().messages.single()
+            assertEquals(UiMessage.Kind.Offline, message.kind)
 
-            vm.messageShown()
+            vm.messageShown(message.id)
             advanceUntilIdle()
-            assertNull(expectMostRecentItem().message)
+            assertTrue(expectMostRecentItem().messages.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a failed sync reports a server problem`() = runTest(dispatcher) {
+        repo.syncResult = SyncResult.Failed
+        val vm = viewModel()
+
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(UiMessage.Kind.ServerError, vm.uiState.value.messages.single().kind)
+    }
+
+    @Test
+    fun `the same message twice in a row is two separate messages`() = runTest(dispatcher) {
+        repo.syncResult = SyncResult.Retry
+        val vm = viewModel()
+        vm.uiState.test {
+            awaitItem()
+            vm.refresh()
+            advanceUntilIdle()
+            val first = expectMostRecentItem().messages.single()
+            vm.messageShown(first.id)
+            vm.refresh()
+            advanceUntilIdle()
+            val second = expectMostRecentItem().messages.single()
+
+            assertEquals(first.kind, second.kind)
+            assertNotEquals(first.id, second.id)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `an unexpected exception during sync clears the spinner and reports a server problem`() = runTest(dispatcher) {
+        repo.syncFailure = IllegalStateException("boom")
+        val vm = viewModel()
+        vm.uiState.test {
+            awaitItem()
+            vm.refresh()
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertFalse(state.isRefreshing)
+            assertEquals(UiMessage.Kind.ServerError, state.messages.single().kind)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `delete hides the note at once and is only committed after the undo window`() = runTest(dispatcher) {
+        repo.state.value = listOf(note(1), note(2, "Keep"))
+        val vm = viewModel()
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            expectMostRecentItem()
+
+            vm.deleteNote(1)
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertEquals(listOf("Keep"), state.notes.map { it.title })
+            assertTrue(repo.deleted.isEmpty())
+            val message = state.messages.single()
+            assertEquals(UiMessage.Kind.NoteDeleted, message.kind)
+
+            vm.messageShown(message.id)
+            advanceUntilIdle()
+            assertEquals(listOf(1L), repo.deleted)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `undo brings the note back and nothing is deleted`() = runTest(dispatcher) {
+        repo.state.value = listOf(note(1))
+        val vm = viewModel()
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            vm.deleteNote(1)
+            advanceUntilIdle()
+            val message = expectMostRecentItem().messages.single()
+
+            vm.undoDelete(message.id)
+            vm.messageShown(message.id)
+            advanceUntilIdle()
+
+            val state = expectMostRecentItem()
+            assertEquals(listOf("T"), state.notes.map { it.title })
+            assertTrue(state.messages.isEmpty())
+            assertTrue(repo.deleted.isEmpty())
             cancelAndIgnoreRemainingEvents()
         }
     }

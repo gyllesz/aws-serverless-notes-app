@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "4699de9e8f9b2ccbadf3bbcb16968b11",
+    "identityHash": "65056d807b675b0eea194572348c8e97",
     "entities": [
       {
         "tableName": "notes",
@@ -49,23 +49,12 @@
           "columnNames": [
             "id"
           ]
-        },
-        "indices": [
-          {
-            "name": "index_notes_remoteId",
-            "unique": true,
-            "columnNames": [
-              "remoteId"
-            ],
-            "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_notes_remoteId` ON `${TABLE_NAME}` (`remoteId`)"
-          }
-        ]
+        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4699de9e8f9b2ccbadf3bbcb16968b11')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '65056d807b675b0eea194572348c8e97')"
     ]
   }
 }
