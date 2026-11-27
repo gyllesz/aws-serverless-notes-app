@@ -152,10 +152,13 @@ class NotesViewModelTest {
         repo.syncResult = SyncResult.Failed
         val vm = viewModel()
 
-        vm.refresh()
-        advanceUntilIdle()
-
-        assertEquals(UiMessage.Kind.ServerError, vm.uiState.value.messages.single().kind)
+        vm.uiState.test {
+            awaitItem()
+            vm.refresh()
+            advanceUntilIdle()
+            assertEquals(UiMessage.Kind.ServerError, expectMostRecentItem().messages.single().kind)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test

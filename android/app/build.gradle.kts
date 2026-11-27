@@ -54,6 +54,8 @@ android {
     sourceSets {
         // Room writes its schema JSON here so migrations can be reviewed in git.
         getByName("debug").assets.directories.add("$projectDir/schemas")
+        // MigrationTestHelper reads the exported schema JSON files from the test assets.
+        getByName("test").assets.directories.add("$projectDir/schemas")
     }
 }
 
@@ -98,4 +100,5 @@ dependencies {
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(libs.androidx.work.testing)
+    testImplementation(libs.androidx.room.testing)
 }

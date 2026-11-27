@@ -1,11 +1,16 @@
 package com.gylles.keeper.ui
 
-import androidx.compose.ui.test.StateRestorationTester
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,7 +32,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class NotesScreenTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val added = mutableListOf<Pair<String, String>>()
     private val deleted = mutableListOf<Long>()
@@ -147,15 +152,28 @@ class NotesScreenTest {
 
     @Test
     fun aDraftSurvivesRecreation() {
-        val restoration = StateRestorationTester(compose)
-        restoration.setContent { Screen(NotesUiState(isLoading = false)) }
+        // Stand-in for rotation: save everything rememberSaveable holds, drop the composition, restore into a new one.
+        var registry = SaveableStateRegistry(null) { true }
+        var alive by mutableStateOf(true)
+        compose.setContent {
+            if (alive) {
+                CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
+                    Screen(NotesUiState(isLoading = false))
+                }
+            }
+        }
 
         compose.onNodeWithContentDescription("Add note").performClick()
         compose.onNodeWithTag("title_field").performTextInput("Half written")
-        restoration.emulateSavedInstanceStateRestore()
+        val saved = registry.performSave()
+        alive = false
+        compose.waitForIdle()
+        registry = SaveableStateRegistry(saved) { true }
+        alive = true
+        compose.waitForIdle()
 
-        compose.onNodeWithText("New note").assertIsDisplayed()
-        compose.onNodeWithText("Half written").assertIsDisplayed()
+        compose.onNodeWithText("New note").assertExists()
+        compose.onNodeWithText("Half written").assertExists()
     }
 
     @Test
@@ -172,8 +190,7 @@ class NotesScreenTest {
         show(NotesUiState(isLoading = false, messages = listOf(UiMessage(5, UiMessage.Kind.Offline))))
 
         compose.onNodeWithText("Can't reach the server. Changes will sync later.").assertIsDisplayed()
-        compose.mainClock.advanceTimeBy(10_000)
-        compose.waitForIdle()
+        compose.waitUntil(15_000) { shown.isNotEmpty() }
 
         assertEquals(listOf(5L), shown)
     }

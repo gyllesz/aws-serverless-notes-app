@@ -1,3 +1,24 @@
 <resources>
     <string name="app_name">Keeper</string>
+    <string name="empty_notes">No notes yet</string>
+    <string name="action_sync_now">Sync now</string>
+    <string name="action_add_note">Add note</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_edit_note">Edit note</string>
+    <string name="delete_note">Delete note %1$s</string>
+    <string name="delete_note_untitled">Delete note</string>
+    <string name="editor_new_title">New note</string>
+    <string name="editor_edit_title">Edit note</string>
+    <string name="field_title">Title</string>
+    <string name="field_content">Take a note...</string>
+    <string name="status_pending">Waiting to sync</string>
+    <string name="status_local_edit">Edited on this phone only</string>
+    <string name="status_rejected">Couldn\'t sync</string>
+    <string name="message_offline">Can\'t reach the server. Changes will sync later.</string>
+    <string name="message_server_error">The server sent a reply Keeper could not use.</string>
+    <string name="message_deleted">Note deleted</string>
+    <string name="loading_notes">Loading notes</string>
+    <string name="syncing">Syncing</string>
 </resources>

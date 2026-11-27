@@ -3,11 +3,15 @@ package com.gylles.keeper.di
 import android.content.Context
 import androidx.room.Room
 import com.gylles.keeper.BuildConfig
+import com.gylles.keeper.data.Clock
 import com.gylles.keeper.data.NoteRepository
 import com.gylles.keeper.data.OfflineFirstNoteRepository
 import com.gylles.keeper.data.SyncScheduler
 import com.gylles.keeper.data.local.KeeperDatabase
+import com.gylles.keeper.data.local.KeeperMigrations
 import com.gylles.keeper.data.local.NoteDao
+import com.gylles.keeper.data.local.RoomTransactionRunner
+import com.gylles.keeper.data.local.TransactionRunner
 import com.gylles.keeper.data.remote.ApiFactory
 import com.gylles.keeper.data.remote.KeeperApi
 import com.gylles.keeper.sync.WorkManagerSyncScheduler
@@ -21,29 +25,27 @@ import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
-object AppModule {
-    @Provides
-    @Singleton
-    fun database(@ApplicationContext context: Context): KeeperDatabase =
-        Room.databaseBuilder(context, KeeperDatabase::class.java, "keeper.db").build()
+abstract class AppModule {
+    @Binds abstract fun repository(impl: OfflineFirstNoteRepository): NoteRepository
+    @Binds abstract fun scheduler(impl: WorkManagerSyncScheduler): SyncScheduler
+    @Binds abstract fun transactions(impl: RoomTransactionRunner): TransactionRunner
 
-    @Provides
-    fun noteDao(db: KeeperDatabase): NoteDao = db.noteDao()
+    companion object {
+        @Provides
+        @Singleton
+        fun database(@ApplicationContext context: Context): KeeperDatabase =
+            Room.databaseBuilder(context, KeeperDatabase::class.java, "keeper.db")
+                .addMigrations(KeeperMigrations.MIGRATION_1_2)
+                .build()
 
-    @Provides
-    @Singleton
-    fun api(): KeeperApi = ApiFactory.create(BuildConfig.API_BASE_URL)
+        @Provides
+        fun noteDao(db: KeeperDatabase): NoteDao = db.noteDao()
 
-    @Provides
-    @Singleton
-    fun scheduler(@ApplicationContext context: Context): WorkManagerSyncScheduler =
-        WorkManagerSyncScheduler(context)
+        @Provides
+        @Singleton
+        fun api(): KeeperApi = ApiFactory.create(BuildConfig.API_BASE_URL)
 
-    @Provides
-    @Singleton
-    fun repository(
-        dao: NoteDao,
-        api: KeeperApi,
-        scheduler: WorkManagerSyncScheduler,
-    ): NoteRepository = OfflineFirstNoteRepository(dao, api, scheduler)
+        @Provides
+        fun clock(): Clock = Clock { System.currentTimeMillis() }
+    }
 }

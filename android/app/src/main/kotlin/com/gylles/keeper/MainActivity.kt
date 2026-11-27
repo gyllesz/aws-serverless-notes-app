@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
                     onDelete = viewModel::deleteNote,
                     onRefresh = viewModel::refresh,
                     onMessageShown = viewModel::messageShown,
+                    onUndoDelete = viewModel::undoDelete,
                 )
             }
         }

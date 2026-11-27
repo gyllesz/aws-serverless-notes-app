@@ -187,6 +187,7 @@ class OfflineFirstNoteRepositoryTest {
     fun `delete treats a 404 from the server as already deleted`() = runTest {
         repo.delete(syncedNote())
         api.deleteFailure = { httpError(404) }
+        api.server.clear() // it really is gone on the server
 
         assertEquals(SyncResult.Success, repo.sync())
 

@@ -18,5 +18,6 @@ class SyncWorker @AssistedInject constructor(
     override suspend fun doWork(): Result = when (repository.sync()) {
         SyncResult.Success -> Result.success()
         SyncResult.Retry -> Result.retry()
+        SyncResult.Failed -> Result.failure()
     }
 }

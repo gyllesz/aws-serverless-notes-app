@@ -9,12 +9,15 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.gylles.keeper.data.SyncScheduler
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import javax.inject.Singleton
 
 /** Both kinds of work wait for a network connection; WorkManager retries with backoff. */
+@Singleton
 class WorkManagerSyncScheduler @Inject constructor(
-    private val context: Context,
+    @ApplicationContext private val context: Context,
 ) : SyncScheduler {
     private val constraints = Constraints.Builder()
         .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -22,11 +25,13 @@ class WorkManagerSyncScheduler @Inject constructor(
 
     override fun requestSync() {
         val request = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(constraints).build()
-        // KEEP: if a sync is already queued it will see the newest rows anyway.
-        WorkManager.getInstance(context).enqueueUniqueWork(ONE_TIME, ExistingWorkPolicy.KEEP, request)
+        // APPEND_OR_REPLACE: a request made while a sync is running or backing off still runs afterwards,
+        // so the newest writes are never dropped. The repository's mutex keeps runs from overlapping.
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork(ONE_TIME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
-    fun schedulePeriodic() {
+    override fun schedulePeriodic() {
         val request = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
             .setConstraints(constraints)
             .build()
