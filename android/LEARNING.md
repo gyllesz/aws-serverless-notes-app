@@ -1,7 +1,6 @@
-# Learning guide: how Keeper for Android works
+# How Keeper for Android works
 
-Written for you, Gylles. Each part says what the thing does in plain words, then names it.
-Use it to explain the app in an interview without reading the code.
+Each part says what the thing does in plain words, then names it. No Android background needed.
 
 ## The app in one minute
 
@@ -117,7 +116,7 @@ The mental model carries over: Compose `@Composable` functions are like React fu
 data flow is the same idea as lifting state up. What is new is Kotlin's type system (null safety,
 sealed types, data classes), coroutines, and Android's lifecycle.
 
-## Ten interview questions
+## Common questions
 
 1. **Why Room as the source of truth instead of showing the API response directly?**
    The screen should never depend on the network. Writes land in the database first, so the app works
@@ -171,7 +170,7 @@ sealed types, data classes), coroutines, and Android's lifecycle.
     network calls. Native when you need deep platform features, best performance or tight OS integration
     such as background work and widgets. I have built a React Native app (ARGUS) and this native app, so I can compare them from experience.
 
-## Honest limits (say these before they ask)
+## Known limits
 
 - Edit is local only because the API has no update route. The card says so, and a server-side delete discards a local edit.
 - Creates are not idempotent: the API has no idempotency key. If a create succeeds but the answer is lost, the next sync

@@ -40,7 +40,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Unverified on GitHub runners: the 37.1 platform is what Compose 1.13 needs; this was only run locally.
+      # Compose 1.13 needs the 37.1 platform to compile.
       - name: Install SDK packages
         run: sdkmanager "platforms;android-37.1" "build-tools;37.0.0"
 

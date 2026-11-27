@@ -1,19 +1,18 @@
 # Keeper for Android
 
-Native Kotlin client for the Keeper notes backend (API Gateway, Lambda, DynamoDB). Same three
-actions as the web app (list, create, delete), plus edit on the phone only (see below).
+The native Android version of Keeper. It uses the web app's backend to list, create and delete notes.
+Editing works too, but only on the phone: the backend has no update route yet (see "How sync behaves").
 
-![Offline-first flow: a note written in airplane mode shows "Waiting to sync", then syncs when the network returns](docs/offline-first-flow.gif)
+![Airplane mode toggled on and off around a new note](docs/offline-first-flow.gif)
 
-Offline-first: a note written in airplane mode is saved at once and syncs when the network returns.
+Offline-first: notes save on the phone first and sync later.
 
 | Light | Dark | Empty |
 |---|---|---|
 | ![Two notes waiting to sync, light theme](docs/screenshots/03-light-offline-pending.png) | ![Two notes waiting to sync, dark theme](docs/screenshots/04-dark-offline-pending.png) | ![Empty state, light theme](docs/screenshots/01-light-empty.png) |
 
-Notes created offline show "Waiting to sync" (light and dark), and the empty state. Also in
-`docs/screenshots/`: the dark empty state and the list after reconnecting (`05-...`).
-All captured on a headless emulator (API 36).
+Captured on a headless emulator (API 36). `docs/screenshots/` also has the dark empty state and the
+list after reconnecting.
 
 ## Stack
 
@@ -34,7 +33,7 @@ app/src/main/kotlin/com/gylles/keeper/
   sync          SyncWorker, WorkManagerSyncScheduler
   di            Hilt module
   ui            NotesViewModel, NotesScreen, theme
-app/src/test/   JVM tests (fakes, MockWebServer, Robolectric)
+app/src/test/   JVM tests (see "Tests and the live API")
 ```
 
 ## Requirements
@@ -46,7 +45,7 @@ app/src/test/   JVM tests (fakes, MockWebServer, Robolectric)
 - `android/local.properties` containing `sdk.dir=/path/to/Android/sdk`. The file is git-ignored.
   Android Studio writes it for you.
 
-Compose 1.13 needs the 37.1 platform API to compile (`compileSdk` is 37.1). `targetSdk` is 37.
+Compose 1.13 needs the 37.1 platform API to compile (`compileSdk` is 37.1).
 
 ## Run, test, build
 
@@ -83,7 +82,11 @@ Override it for one build:
 
 `10.0.2.2` is the host machine as seen from the Android emulator. Plain `http://` is only allowed for
 that address in debug builds (`app/src/debug/res/xml/network_security_config.xml`); release builds are
-HTTPS only. The default is the live Keeper API. The contract was read from the web app and the live bundle:
+HTTPS only. The default is the live Keeper API.
+
+## API contract
+
+The routes come from the web app's code, and the base URL from its deployed build:
 
 | Action | Request | Response |
 |---|---|---|
@@ -97,16 +100,15 @@ HTTPS only. The default is the live Keeper API. The contract was read from the w
 - A WorkManager job (needs a network connection, retries with backoff) pushes pending creates and
   deletes, then pulls the server list. It also runs every 15 minutes.
 - The refresh button runs the same sync on demand.
-- Deleting a note that never reached the server just removes the row. Deleting a synced note hides
-  it at once and removes it from the server on the next sync.
+- Delete hides the note at once with a 4 second Undo. The real delete starts when the snackbar goes
+  away; closing the app inside that window drops the delete and the note stays. A note that never
+  reached the server is just removed; a synced one is removed from the server on the next sync.
 - Notes deleted elsewhere (for example in the web app) disappear on the next pull.
 - **Edit is local only.** The backend has no update route (web app: create and delete only), so
   edits change the note on this phone and are not sent. The card says "Edited on this phone only".
   A pending note that is edited before its first sync is pushed with the edited text. If the note is
   deleted on the server, the next pull removes it here too, edit included. Making edits sync needs a new
   `PUT /notes/{id}` route and Lambda on the backend.
-- Delete is hidden at once with a 4 second Undo. The real delete starts when the snackbar goes away;
-  closing the app inside that window drops the delete and the note stays.
 - A 4xx answer to one create marks that note "Couldn't sync" and skips it (it does not block other notes).
   Server errors, throttling and timeouts are retried.
 - A lost create response is repaired on the next sync by matching a server note with identical title and
@@ -116,12 +118,10 @@ HTTPS only. The default is the live Keeper API. The contract was read from the w
 
 ## Tests and the live API
 
-Automated tests never touch the live API. The repository tests use fakes, the API client tests use
-`MockWebServer`, the DAO and migration tests use Room under Robolectric, and the UI tests run Compose
-under Robolectric with a plain `Application` (`src/test/resources/robolectric.properties`), so the real
-app class, Hilt and WorkManager never start. The one manual check against the live API during the
-build was `GET /notes`. Separately, I ran the app on an emulator against the live API, which really
-creates, syncs and deletes notes. Every note created that way was deleted afterwards.
+Automated tests never touch the live API. The UI tests run Compose under Robolectric with a plain
+`Application` (`src/test/resources/robolectric.properties`), so the real app class, Hilt and
+WorkManager never start. Manual checks against the live API: a `GET /notes` during the build, and an
+emulator run that created, synced and deleted real notes (all cleaned up afterwards).
 
 | Test class | Kind | Tests |
 |---|---|---|
@@ -138,11 +138,9 @@ Total 69.
 
 `.github/workflows/android.yml` (repo root) runs the tests, `lintDebug`, `assembleDebug` and an
 R8-minified `assembleRelease` (unsigned) on pushes and pull requests that touch `android/**`.
-Validate it locally with `actionlint`. It has not run on GitHub yet; the 37.1 platform install is the
-step most likely to need adjusting.
 
 ## Not done
 
 - Release signing and a Play Store listing (needs a signing key and a Play Console account).
-- Instrumented tests on a device (everything runs on the JVM).
+- Instrumented tests on a device.
 - Server-side update route.
