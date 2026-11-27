@@ -3,12 +3,17 @@
 Native Kotlin client for the Keeper notes backend (API Gateway, Lambda, DynamoDB). Same three
 actions as the web app (list, create, delete), plus edit on the phone only (see below).
 
-| Light | Dark |
-|---|---|
-| ![Notes in light theme](docs/screenshots/02-light-offline-pending.png) | ![Notes in dark theme](docs/screenshots/03-dark-offline-pending.png) |
+![Offline-first flow: a note written in airplane mode shows "Waiting to sync", then syncs when the network returns](docs/offline-first-flow.gif)
 
-`docs/screenshots/01-light-synced-from-live-api.png` shows the first launch pulling the live note.
-Those three screenshots were taken on a headless emulator (API 36).
+Offline-first: a note written in airplane mode is saved at once and syncs when the network returns.
+
+| Light | Dark | Empty |
+|---|---|---|
+| ![Two notes waiting to sync, light theme](docs/screenshots/03-light-offline-pending.png) | ![Two notes waiting to sync, dark theme](docs/screenshots/04-dark-offline-pending.png) | ![Empty state, light theme](docs/screenshots/01-light-empty.png) |
+
+Notes created offline show "Waiting to sync" (light and dark), and the empty state. Also in
+`docs/screenshots/`: the dark empty state and the list after reconnecting (`05-...`).
+All captured on a headless emulator (API 36).
 
 ## Stack
 
@@ -76,8 +81,9 @@ Override it for one build:
 ./gradlew assembleDebug -PkeeperApiBaseUrl=http://10.0.2.2:3000/
 ```
 
-`10.0.2.2` is the host machine as seen from the Android emulator. The default is the live
-Keeper API. The contract was read from the web app and the live bundle:
+`10.0.2.2` is the host machine as seen from the Android emulator. Plain `http://` is only allowed for
+that address in debug builds (`app/src/debug/res/xml/network_security_config.xml`); release builds are
+HTTPS only. The default is the live Keeper API. The contract was read from the web app and the live bundle:
 
 | Action | Request | Response |
 |---|---|---|
@@ -95,28 +101,45 @@ Keeper API. The contract was read from the web app and the live bundle:
   it at once and removes it from the server on the next sync.
 - Notes deleted elsewhere (for example in the web app) disappear on the next pull.
 - **Edit is local only.** The backend has no update route (web app: create and delete only), so
-  edits change the note on this phone and are not sent. A pending note that is edited before its
-  first sync is pushed with the edited text. Making edits sync needs a new `PUT /notes/{id}` route
-  and Lambda on the backend.
+  edits change the note on this phone and are not sent. The card says "Edited on this phone only".
+  A pending note that is edited before its first sync is pushed with the edited text. If the note is
+  deleted on the server, the next pull removes it here too, edit included. Making edits sync needs a new
+  `PUT /notes/{id}` route and Lambda on the backend.
+- Delete is hidden at once with a 4 second Undo. The real delete starts when the snackbar goes away;
+  closing the app inside that window drops the delete and the note stays.
+- A 4xx answer to one create marks that note "Couldn't sync" and skips it (it does not block other notes).
+  Server errors, throttling and timeouts are retried.
+- A lost create response is repaired on the next sync by matching a server note with identical title and
+  content, because the API has no idempotency key.
+- Room schema is version 2. `Migration(1, 2)` removes duplicate server notes left by earlier builds, adds the
+  unique index and the edit flag. App backup is off, so the local database is not restored onto another phone.
 
 ## Tests and the live API
 
 Automated tests never touch the live API. The repository tests use fakes, the API client tests use
-`MockWebServer`, the DAO test uses an in-memory Room database under Robolectric, and the UI tests
-run Compose under Robolectric. The only live call made while building this was read-only `GET /notes`.
+`MockWebServer`, the DAO and migration tests use Room under Robolectric, and the UI tests run Compose
+under Robolectric with a plain `Application` (`src/test/resources/robolectric.properties`), so the real
+app class, Hilt and WorkManager never start. The one manual check against the live API during the
+build was `GET /notes`. Separately, I ran the app on an emulator against the live API, which really
+creates, syncs and deletes notes. Every note created that way was deleted afterwards.
 
 | Test class | Kind | Tests |
 |---|---|---|
-| `OfflineFirstNoteRepositoryTest` | fakes, coroutine test scope, Turbine | 13 |
+| `OfflineFirstNoteRepositoryTest` | fakes, coroutine test scope, Turbine | 29 |
 | `KeeperApiTest` | MockWebServer | 5 |
-| `NoteDaoTest` | Room, Robolectric | 6 |
-| `NotesViewModelTest` | fakes, `StandardTestDispatcher`, Turbine | 7 |
-| `NotesScreenTest` | Compose UI test, Robolectric | 5 |
+| `NoteDaoTest` | Room, Robolectric | 8 |
+| `MigrationTest` | Room `MigrationTestHelper`, Robolectric | 2 |
+| `NotesViewModelTest` | fakes, `StandardTestDispatcher`, Turbine | 13 |
+| `NotesScreenTest` | Compose UI test, Robolectric | 12 |
+
+Total 69.
 
 ## CI
 
-`.github/workflows/android.yml` (repo root) runs the tests and builds the debug APK on pushes and
-pull requests that touch `android/**`. Validate it locally with `actionlint`.
+`.github/workflows/android.yml` (repo root) runs the tests, `lintDebug`, `assembleDebug` and an
+R8-minified `assembleRelease` (unsigned) on pushes and pull requests that touch `android/**`.
+Validate it locally with `actionlint`. It has not run on GitHub yet; the 37.1 platform install is the
+step most likely to need adjusting.
 
 ## Not done
 

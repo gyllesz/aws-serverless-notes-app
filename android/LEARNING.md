@@ -80,7 +80,7 @@ still works; new code tends to use StateFlow.
 If the user closes the app, a normal coroutine dies with it. WorkManager is like leaving a note with
 a courier company: "deliver this when the road is open, retry if it fails". I give it a constraint
 (`NetworkType.CONNECTED`) and it runs `SyncWorker` when online, retries with backoff, and survives
-app restarts and reboots. Two jobs: a one-time sync after each write, and a 15-minute periodic one.
+app restarts and reboots. Two jobs: a one-time sync after each write that needs pushing (new note, delete, edit of a note not yet pushed), and a 15-minute periodic one. If a request arrives while a sync is running, it is queued behind it (`APPEND_OR_REPLACE`) so the newest write is never dropped.
 Why not a plain background service: Android limits those to save battery, WorkManager is the
 supported way.
 
@@ -105,7 +105,7 @@ you know. Less boilerplate, easy previews, and UI tests can find things by text.
 | | ARGUS (React Native) | Keeper (native Android) |
 |---|---|---|
 | Language | JavaScript / TypeScript | Kotlin |
-| UI | React components, rendered through a native bridge | Compose, drawn directly by Android |
+| UI | React components, turned into native views by React Native's renderer (Fabric, talking to native code through JSI in the New Architecture) | Compose, drawn directly by Android |
 | State | React state and hooks | ViewModel + StateFlow |
 | Reach platforms | iOS and Android from one codebase | Android only |
 | Device features | through libraries or native modules | direct access to the Android SDK |
@@ -115,8 +115,7 @@ you know. Less boilerplate, easy previews, and UI tests can find things by text.
 The mental model carries over: Compose `@Composable` functions are like React function components,
 `remember`/`mutableStateOf` are like `useState`, `LaunchedEffect` is like `useEffect`, and unidirectional
 data flow is the same idea as lifting state up. What is new is Kotlin's type system (null safety,
-sealed types, data classes), coroutines, and Android's lifecycle. (Add ARGUS-specific details
-from your own memory; this guide only states what is true of React Native in general.)
+sealed types, data classes), coroutines, and Android's lifecycle.
 
 ## Ten interview questions
 
@@ -135,10 +134,12 @@ from your own memory; this guide only states what is true of React Native in gen
    upstream stops when the screen is gone but survives a rotation.
 
 4. **How does your sync work, and what about conflicts?**
-   Each row has a sync state. Sync pushes deletes, pushes creates, then pulls the list and inserts
-   server notes I do not have, and removes synced notes the server no longer has. Server notes are
-   immutable and there is no update route, so there is no edit conflict to resolve. With a real update
-   route I would need versions or timestamps and a rule like last-write-wins.
+   Each row has a sync state. Sync pushes deletes, lists the server, pushes creates, then adds server notes I
+   do not have and removes synced notes the server no longer has, all behind one mutex. Server notes are
+   immutable and there is no update route, so an edit to a synced note stays on the phone and the card says
+   "Edited on this phone only". That means there is a conflict I resolve by rule: if the note is deleted on the
+   server (for example in the web app), the delete wins and the local edit is discarded on the next pull. With a
+   real update route I would need versions or timestamps and a rule like last-write-wins.
 
 5. **Why WorkManager and not a coroutine, a service or AlarmManager?**
    The work must survive the app being closed and wait for a network. WorkManager gives guaranteed
@@ -172,7 +173,15 @@ from your own memory; this guide only states what is true of React Native in gen
 
 ## Honest limits (say these before they ask)
 
-- Edit is local only because the API has no update route.
+- Edit is local only because the API has no update route. The card says so, and a server-side delete discards a local edit.
+- Creates are not idempotent: the API has no idempotency key. If a create succeeds but the answer is lost, the next sync
+  matches the server note to the pending one by identical title and content. Two genuinely identical notes can merge
+  into one for that reason.
+- If a note is deleted on the phone during its own create request, I delete the server copy right after. If that cleanup
+  request fails, the note can come back on a later pull.
+- A 4xx answer to a create marks that one note "Couldn't sync" and it is not retried. Server errors, throttling and
+  timeouts are retried.
+- Delete has a 4 second undo. If the app is closed inside that window, the delete is dropped and the note stays.
 - Not on the Play Store: that needs a signing key and a Play Console account.
 - Tests run on the JVM (Robolectric), not on a device. I checked the real app on a headless emulator by hand.
 - The server list has no timestamps, so notes pulled from the server get "time first seen on this phone" for ordering.
