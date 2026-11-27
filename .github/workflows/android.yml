@@ -32,8 +32,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Installs the Android SDK (platforms, build-tools) pinned by the Gradle build.
+      # Sets up the Android command-line tools only. Its default package list includes the
+      # retired "tools" package, which makes sdkmanager fail, so install platform-tools instead.
       - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
 
       - uses: gradle/actions/setup-gradle@v4
 
