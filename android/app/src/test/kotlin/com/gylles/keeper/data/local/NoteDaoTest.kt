@@ -77,4 +77,18 @@ class NoteDaoTest {
         dao.deleteById(id)
         assertNull(dao.getById(id))
     }
+
+    @Test(expected = android.database.sqlite.SQLiteConstraintException::class)
+    fun `the database refuses two rows for the same server note`() = runTest {
+        dao.insert(note("a", 1, remote = "r1"))
+        dao.insert(note("b", 2, remote = "r1"))
+    }
+
+    @Test
+    fun `many local-only rows are allowed because null remote ids do not clash`() = runTest {
+        dao.insert(note("a", 1, SyncState.PENDING_CREATE))
+        dao.insert(note("b", 2, SyncState.PENDING_CREATE))
+
+        assertEquals(2, dao.getAll().size)
+    }
 }

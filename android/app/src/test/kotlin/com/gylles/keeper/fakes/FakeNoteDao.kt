@@ -6,6 +6,7 @@ import com.gylles.keeper.data.local.SyncState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.yield
 
 /** In-memory stand-in for the Room DAO, so repository tests run without a database. */
 class FakeNoteDao : NoteDao {
@@ -34,7 +35,12 @@ class FakeNoteDao : NoteDao {
     override suspend fun getByState(state: SyncState): List<NoteEntity> =
         rows.value.filter { it.syncState == state }
 
-    override suspend fun getAll(): List<NoteEntity> = rows.value
+    override suspend fun getAll(): List<NoteEntity> {
+        val snapshot = rows.value
+        // Room suspends here for real; yielding lets tests interleave two callers.
+        yield()
+        return snapshot
+    }
 
     override suspend fun deleteById(id: Long) {
         rows.value = rows.value.filterNot { it.id == id }

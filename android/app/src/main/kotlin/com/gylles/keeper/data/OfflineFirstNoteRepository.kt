@@ -7,6 +7,8 @@ import com.gylles.keeper.data.remote.CreateNoteRequest
 import com.gylles.keeper.data.remote.KeeperApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import retrofit2.HttpException
 import java.io.IOException
 import javax.inject.Inject
@@ -55,15 +57,20 @@ class OfflineFirstNoteRepository @Inject constructor(
         }
     }
 
-    override suspend fun sync(): SyncResult = try {
-        pushDeletes()
-        pushCreates()
-        pull()
-        SyncResult.Success
-    } catch (_: IOException) {
-        SyncResult.Retry
-    } catch (_: HttpException) {
-        SyncResult.Retry
+    // One sync at a time: the launch sync, the periodic worker and the refresh button can overlap.
+    private val syncLock = Mutex()
+
+    override suspend fun sync(): SyncResult = syncLock.withLock {
+        try {
+            pushDeletes()
+            pushCreates()
+            pull()
+            SyncResult.Success
+        } catch (_: IOException) {
+            SyncResult.Retry
+        } catch (_: HttpException) {
+            SyncResult.Retry
+        }
     }
 
     private suspend fun pushDeletes() {

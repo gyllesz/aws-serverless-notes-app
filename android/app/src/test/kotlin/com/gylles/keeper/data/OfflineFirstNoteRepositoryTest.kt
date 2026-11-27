@@ -6,6 +6,8 @@ import com.gylles.keeper.data.remote.NoteDto
 import com.gylles.keeper.fakes.FakeKeeperApi
 import com.gylles.keeper.fakes.FakeNoteDao
 import com.gylles.keeper.fakes.FakeSyncScheduler
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -147,6 +149,16 @@ class OfflineFirstNoteRepositoryTest {
         api.offline = false
         assertEquals(SyncResult.Success, repo.sync())
         assertTrue(dao.all.isEmpty())
+    }
+
+    @Test
+    fun `two syncs at once do not insert the same remote note twice`() = runTest {
+        // Happens on app start: the launch sync and the periodic worker's first run overlap.
+        api.server += NoteDto("r1", "Hello", "x")
+
+        listOf(async { repo.sync() }, async { repo.sync() }).awaitAll()
+
+        assertEquals(1, dao.all.size)
     }
 
     @Test
